@@ -1,0 +1,14 @@
+{
+  "name": "haiyu-xiaowu",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "海屿·小屋 — 一个用 Three.js 打造的低多边形海岛小屋场景（由 baizor.com 上的 huayu-v2 模型生成）",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node server.mjs --port 5173"
+  },
+  "dependencies": {
+    "three": "^0.169.0"
+  }
+}

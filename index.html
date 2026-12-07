@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>海屿 · 小屋 — Three.js</title>
+<style>
+  :root {
+    --glass: rgba(14, 24, 34, 0.44);
+    --glass-strong: rgba(10, 18, 26, 0.66);
+    --stroke: rgba(255, 255, 255, 0.16);
+    --text: rgba(255, 255, 255, 0.94);
+    --dim: rgba(226, 240, 250, 0.6);
+    --accent: #7fd8d0;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #060a12; }
+  body {
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+  }
+  canvas { display: block; }
+
+  .overlay { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+  .panel {
+    pointer-events: auto;
+    background: var(--glass);
+    border: 1px solid var(--stroke);
+    border-radius: 16px;
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
+  }
+
+  /* 标题 */
+  #title {
+    position: fixed; top: 22px; left: 24px; pointer-events: none; z-index: 11;
+    text-shadow: 0 2px 18px rgba(0, 0, 0, 0.55);
+  }
+  #title h1 {
+    margin: 0; font-size: 27px; font-weight: 600; letter-spacing: 0.28em;
+  }
+  #title p {
+    margin: 7px 0 0; font-size: 11.5px; letter-spacing: 0.22em; color: var(--dim);
+  }
+  #title .dot { color: var(--accent); }
+
+  /* 控制台 */
+  #hud {
+    position: fixed; left: 24px; bottom: 24px; width: 328px; padding: 15px 16px 16px; z-index: 12;
+  }
+  .row { margin-bottom: 13px; }
+  .row:last-child { margin-bottom: 0; }
+  .lab {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 11.5px; letter-spacing: 0.16em; color: var(--dim); margin-bottom: 7px;
+  }
+  .lab b { font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: 0.06em; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    pointer-events: auto; cursor: pointer; flex: 1 1 auto;
+    font: inherit; font-size: 12px; letter-spacing: 0.1em;
+    padding: 6px 11px; border-radius: 999px; color: var(--text);
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    transition: background 0.18s, border-color 0.18s, color 0.18s, transform 0.18s;
+  }
+  .chip:hover { background: rgba(255, 255, 255, 0.16); transform: translateY(-1px); }
+  .chip.on {
+    background: linear-gradient(180deg, rgba(127, 216, 208, 0.9), rgba(72, 186, 180, 0.85));
+    border-color: rgba(190, 255, 250, 0.6); color: #05222a; font-weight: 600;
+  }
+
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 22px; background: transparent; cursor: pointer; pointer-events: auto;
+  }
+  input[type="range"]::-webkit-slider-runnable-track {
+    height: 4px; border-radius: 99px;
+    background: linear-gradient(90deg, rgba(127, 216, 208, 0.75), rgba(255, 255, 255, 0.18));
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 15px; height: 15px; margin-top: -5.5px;
+    border-radius: 50%; background: #f4feff; border: 1px solid rgba(255, 255, 255, 0.8);
+    box-shadow: 0 0 0 4px rgba(127, 216, 208, 0.22), 0 2px 8px rgba(0, 0, 0, 0.4);
+  }
+  input[type="range"]::-moz-range-track {
+    height: 4px; border-radius: 99px; background: rgba(255, 255, 255, 0.2);
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 14px; height: 14px; border-radius: 50%; border: 1px solid #fff; background: #f4feff;
+  }
+
+  /* 右上状态 */
+  #stat {
+    position: fixed; top: 22px; right: 24px; z-index: 12; padding: 9px 13px;
+    font-size: 11.5px; letter-spacing: 0.12em; color: var(--dim);
+    display: flex; gap: 14px; align-items: center; font-variant-numeric: tabular-nums;
+  }
+  #stat b { color: var(--text); font-weight: 500; }
+
+  /* 提示 */
+  #hint {
+    position: fixed; right: 24px; bottom: 24px; z-index: 11; pointer-events: none;
+    font-size: 11.5px; line-height: 1.9; letter-spacing: 0.1em; color: var(--dim);
+    text-align: right; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.6);
+  }
+  #hint kbd {
+    font: inherit; letter-spacing: 0.04em; padding: 0 5px; border-radius: 5px;
+    background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.16);
+  }
+
+  /* 载入 */
+  #loader {
+    position: fixed; inset: 0; z-index: 40; display: grid; place-content: center; gap: 20px;
+    justify-items: center; background: radial-gradient(120% 90% at 50% 40%, #123049 0%, #050a12 70%);
+    transition: opacity 0.85s ease; text-align: center;
+  }
+  #loader.hide { opacity: 0; pointer-events: none; }
+  #loader .mark {
+    width: 46px; height: 46px; border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.14); border-top-color: var(--accent);
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #loader h2 { margin: 0; font-size: 20px; font-weight: 500; letter-spacing: 0.34em; }
+  #boot-msg {
+    margin: 0; min-height: 18px; max-width: 620px; font-size: 12.5px; letter-spacing: 0.08em;
+    color: #ffb0a0; line-height: 1.7; white-space: pre-wrap; text-align: left;
+  }
+  #loader:not(.err) #boot-msg { display: none; }
+  #loader .tip { font-size: 11.5px; color: var(--dim); letter-spacing: 0.14em; }
+
+  @media (max-width: 720px) {
+    #hud { width: calc(100vw - 32px); left: 16px; bottom: 16px; }
+    #hint { display: none; }
+    #title h1 { font-size: 21px; }
+  }
+</style>
+</head>
+<body>
+  <div id="title">
+    <h1>海屿<span class="dot"> · </span>小屋</h1>
+    <p>THREE.JS 程序化海岛 · huayu-v2</p>
+  </div>
+
+  <div id="stat" class="panel">
+    <span><b id="fps">–</b> FPS</span>
+    <span><b id="clock">--:--</b></span>
+  </div>
+
+  <div id="hud" class="panel">
+    <div class="row">
+      <div class="lab"><span>时间</span><b id="time-out">17:40</b></div>
+      <input id="time" type="range" min="0" max="24" step="0.05" value="17.67" />
+      <div class="chips" style="margin-top:9px">
+        <button class="chip" data-hour="6.1">黎明</button>
+        <button class="chip" data-hour="12.5">正午</button>
+        <button class="chip" data-hour="17.67">黄昏</button>
+        <button class="chip" data-hour="22.4">夜</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="lab"><span>天气</span><b id="wxt-out">晴</b></div>
+      <div class="chips">
+        <button class="chip on" data-weather="clear">晴</button>
+        <button class="chip" data-weather="cloudy">多云</button>
+        <button class="chip" data-weather="rain">雨</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="lab"><span>海浪 · 风</span><b id="wind-out">中等</b></div>
+      <input id="wind" type="range" min="0" max="2" step="0.01" value="0.9" />
+    </div>
+
+    <div class="row">
+      <div class="lab"><span>镜头</span><b id="view-out">全景</b></div>
+      <div class="chips">
+        <button class="chip on" data-view="wide">全景</button>
+        <button class="chip" data-view="cabin">小屋</button>
+        <button class="chip" data-view="dock">码头</button>
+        <button class="chip" data-view="fire">篝火</button>
+        <button class="chip" data-view="top">俯瞰</button>
+      </div>
+      <div class="chips" style="margin-top:6px">
+        <button class="chip on" data-toggle="orbit">自动巡航</button>
+        <button class="chip on" data-toggle="bloom">泛光</button>
+        <button class="chip" data-toggle="hi">高画质</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="hint">
+    拖动 <kbd>左键</kbd> 旋转 · <kbd>滚轮</kbd> 缩放 · <kbd>右键</kbd> 平移<br />
+    <kbd>空格</kbd> 昼夜慢放 · <kbd>R</kbd> 复位视角 · <kbd>H</kbd> 隐藏界面
+  </div>
+
+  <div id="loader">
+    <div class="mark"></div>
+    <h2>海屿 · 小屋</h2>
+    <p id="boot-msg"></p>
+    <p class="tip">正在生成地形、海面与小屋…</p>
+  </div>
+
+  <script>
+    // 模块加载失败时给出可读提示（ES Module 的错误不会出现在控制台之外）
+    (function () {
+      var box = document.getElementById('boot-msg');
+      var loader = document.getElementById('loader');
+      function show(msg) {
+        loader.classList.add('err');
+        box.textContent = (box.textContent ? box.textContent + '\n' : '') + msg;
+      }
+      window.__haiyuFail = show;
+      window.addEventListener('error', function (e) {
+        if (window.__haiyuReady) return;
+        show((e.message || '加载失败') + (e.filename ? '\n' + e.filename + ':' + e.lineno : ''));
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        if (window.__haiyuReady) return;
+        var r = e.reason;
+        show((r && (r.stack || r.message)) || String(r));
+      });
+    })();
+  </script>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./node_modules/three/build/three.module.js",
+      "three/addons/": "./node_modules/three/examples/jsm/"
+    }
+  }
+  </script>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

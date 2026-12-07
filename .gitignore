@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.cache/
+
+# 开发过程中的临时截图（成品在 gallery/）
+shot*.png
+*.log
+
+.env
+.env.*
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
