@@ -4,6 +4,7 @@ import { sparkTexture, rainTexture } from './textures.js';
 import { mulberry32 } from './noise.js';
 import { groundHeight } from './islandShape.js';
 import { windUniforms } from './materials.js';
+import { nightFactor } from './env.js';
 
 const _white = new THREE.Color('#ffffff');
 const _smokeTint = new THREE.Color('#d7dbe0');
@@ -466,12 +467,15 @@ export function createEffects({ smokeAt, fireAt }) {
     }
 
     /* --- 云 --- */
+    // 云只该被天光照亮。原先拿 env.glow（灯火强度）当自发光系数，
+    // 而 glow 在深夜是最高的，于是云成了悬在头顶自发光的灰白块，把星星和月亮全洗掉。
+    const cloudLit = 1 - nightFactor(env);
     const cloudAmt = THREE.MathUtils.clamp(env.cloudE * 3.0 + rainAmt * 0.9, 0, 1);
     const cloudOn = cloudAmt > 0.02;
     cloudMat.opacity = cloudAmt * 0.88;
     cloudMat.visible = cloudOn;
-    cloudMat.color.copy(env.cloud).lerp(_white, 0.45);
-    cloudMat.emissive.copy(env.cloud).multiplyScalar(0.22 + (env.glow || 0) * 0.8);
+    cloudMat.color.copy(env.cloud).lerp(_white, 0.45 * (0.12 + cloudLit * 0.88));
+    cloudMat.emissive.copy(env.cloud).multiplyScalar(0.22 + (env.glow || 0) * 0.8 * (0.1 + cloudLit * 0.9));
     for (const c of clouds) {
       c.visible = cloudOn;
       if (!cloudOn) continue;

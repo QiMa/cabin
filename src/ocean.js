@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { GLSL_NOISE, GLSL_SHAPE } from './islandShape.js';
 import { GLSL_WAVES, waveUniformArrays, WAVES } from './waves.js';
+import { nightFactor } from './env.js';
 
 const TOTAL_AMP = WAVES.reduce((s, w) => s + w.amp, 0);
 
@@ -97,6 +98,10 @@ uniform vec3 uSunDir;
 uniform float uFogD;
 uniform float uSpec;
 uniform float uAmpRef;
+uniform vec3 uLampPos;
+uniform vec3 uBeamCol;
+uniform float uBeamA;
+uniform float uBeamOn;
 
 vec3 skyLike(vec3 d){
   float y = clamp(d.y, 0.0, 1.0);
@@ -107,7 +112,16 @@ vec3 skyLike(vec3 d){
 }
 
 void main(){
-  vec3 N = normalize(vN);
+  // 高频细波：顶点网格只到厘米级不够用，在片元里再叠一层廉价正弦法线，
+  // 让高光碎成鳞片，而不是一片糊掉的塑料。
+  vec2 q = vW.xz;
+  float rx = sin(q.x * 1.71 + uTime * 1.93)
+           + 0.62 * sin(q.x * 0.83 - q.y * 1.19 - uTime * 1.41)
+           + 0.40 * sin(q.y * 3.37 + uTime * 2.60);
+  float rz = sin(q.y * 1.63 - uTime * 1.71)
+           + 0.62 * sin(q.y * 0.91 + q.x * 1.13 + uTime * 1.55)
+           + 0.40 * sin(q.x * 3.11 - uTime * 2.20);
+  vec3 N = normalize(vN + vec3(rx, 0.0, rz) * (0.026 + 0.034 * uWind));
   vec3 V = normalize(cameraPosition - vW);
   float fres = 0.025 + 0.975 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
 
@@ -141,6 +155,21 @@ void main(){
   float foam = clamp(crest * 0.6 + edge * lace * 0.95 + swash * 0.55 * edge, 0.0, 1.0);
   col = mix(col, uFoamCol, foam * 0.92);
 
+  // 灯塔扫过海面的光带：一条随方位角转的扇形，被碎浪与细波切成断续的反光
+  if (uBeamOn > 0.002) {
+    vec2 to = vW.xz - uLampPos.xz;
+    float d2 = length(to);
+    float ang = atan(to.y, to.x) - uBeamA;
+    ang = mod(ang + 3.14159265, 6.28318531) - 3.14159265;
+    float off = min(abs(ang), abs(abs(ang) - 3.14159265));   // 两束对转的光柱都算进来
+    float halfw = 0.062 + 3.2 / max(10.0, d2);        // 远处收敛到锥体的真实张角
+    float band = exp(-pow(off / halfw, 2.0));
+    band *= exp(-d2 * 0.010);
+    band *= smoothstep(4.5, 12.0, d2);               // 塔基本身不刷光
+    band *= 0.5 + 0.5 * fbm2(vW.xz * 1.35 + vec2(uTime * 0.5, -uTime * 0.3));
+    col += uBeamCol * band * uBeamOn * (0.3 + 1.45 * sparkle) * 0.9;
+  }
+
   float alpha = mix(0.30, 0.955, smoothstep(0.0, 2.9, vDepth));
   alpha = clamp(alpha + foam * 0.6, 0.0, 1.0);
 
@@ -153,6 +182,8 @@ void main(){
 
 export function createOcean() {
   const { a, b } = waveUniformArrays();
+  const FOAM_DAY = new THREE.Color('#eef7f6');
+  const FOAM_NIGHT = new THREE.Color('#5e6f8c');   // 月光下的泡沫：约为夜海面的 4~20 倍，仍能读出浪花
   const uniforms = {
     uTime: { value: 0 },
     uWind: { value: 1 },
@@ -169,6 +200,10 @@ export function createOcean() {
     uFogD: { value: 0.004 },
     uSpec: { value: 2.0 },
     uAmpRef: { value: TOTAL_AMP },
+    uLampPos: { value: new THREE.Vector3(0, 12.1, 0) },
+    uBeamCol: { value: new THREE.Color('#ffd9a4') },
+    uBeamA: { value: 0 },
+    uBeamOn: { value: 0 },
   };
 
   const mat = new THREE.ShaderMaterial({
@@ -200,9 +235,20 @@ export function createOcean() {
       uniforms.uFogD.value = env.fogD;
       uniforms.uSpec.value = env.spec;
       uniforms.uSunDir.value.copy(sunDir);
+      // 泡沫是被天光照亮的白色漫反射面，不是自发光贴图。原先写死 #eef7f6，
+      // 深夜的海面亮度只有它的百分之一，岸边那道浪花就像刷了荧光漆，把夜的层次全顶掉了。
+      uniforms.uFoamCol.value.copy(FOAM_DAY).lerp(FOAM_NIGHT, nightFactor(env));
     },
     setWind(w) {
       uniforms.uWind.value = w;
+    },
+    // 灯塔光带：angle 为 atan2(z, x) 世界方位，amount 0..1，位置可省略（塔不会动）
+    setBeam(angle, amount, px, pz) {
+      uniforms.uBeamA.value = angle;
+      uniforms.uBeamOn.value = amount > 0 ? amount : 0;
+      if (px !== undefined) {
+        uniforms.uLampPos.value.set(px, uniforms.uLampPos.value.y, pz);
+      }
     },
   };
 }

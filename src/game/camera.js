@@ -35,6 +35,8 @@ export function createCameraRig(camera, opt = {}) {
   let scaleNow = 1;            // 遮挡比例：1 = 无遮挡
   const look = new THREE.Vector3().copy(rig.target);
   const ray = new THREE.Raycaster();
+  // ray.set() 不会像 setFromCamera() 那样填 camera，而 Sprite.raycast 要读它 —— 不给就会抛异常
+  ray.camera = camera;
   let occFrames = 0;
   let occScale = 1;
   const shakeOff = new THREE.Vector3();

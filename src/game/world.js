@@ -6,12 +6,15 @@ import { mulberry32 } from '../noise.js';
 import { evalSea } from '../waves.js';
 import { createBuoy, applyBuoyancy } from '../props.js';
 import { windMaterial } from '../materials.js';
+import { sparkTexture } from '../textures.js';
 
 const CREAM = '#e6ddcb';
 const BAND = '#a24a3c';
 const BRASS = '#c99a4e';
 const WOOD = '#6f5236';
 const _v = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _ax = new THREE.Vector3();
 
 // 共享几何体：只分配一次，实例之间复用
 const G = {
@@ -120,24 +123,83 @@ function buildLighthouse(rng) {
   lamp.position.y = 12.1;
   group.add(lamp);
 
-  // 旋转光柱：加色锥体，夜里才出现，胜利后是画面主角
-  const beamMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color('#ffd9a4'), transparent: true, opacity: 0.0,
-    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  // 旋转光柱：分层加色锥（外柔内锐）+ 掠射角体积感，夜里才出现，胜利后是画面主角
+  const BEAM_LEN = 74;
+  const makeBeamMat = (col, gain) => new THREE.ShaderMaterial({
+    uniforms: {
+      uCol: { value: new THREE.Color(col).multiplyScalar(gain) },
+      uOpacity: { value: 0 },
+      uTime: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      varying float vT;
+      varying vec3 vN;
+      varying vec3 vV;
+      void main(){
+        vT = clamp(position.x / ${BEAM_LEN.toFixed(1)}, 0.0, 1.0);
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vN = normalize(normalMatrix * normal);
+        vV = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uCol;
+      uniform float uOpacity;
+      uniform float uTime;
+      varying float vT;
+      varying vec3 vN;
+      varying vec3 vV;
+      void main(){
+        // 掠射角更亮：让空心锥面读起来像一段有厚度的光
+        float graze = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0);
+        float along = pow(1.0 - vT, 1.45);          // 越远越稀薄
+        float head = smoothstep(0.0, 0.05, vT);     // 灯口处不硬切
+        float shimmer = 0.92 + 0.08 * sin(vT * 24.0 - uTime * 2.1);
+        float a = uOpacity * along * head * (0.28 + 0.72 * graze) * shimmer;
+        gl_FragColor = vec4(uCol * (0.72 + 0.6 * graze), a);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
   });
-  const beamGeo = new THREE.ConeGeometry(5.4, 74, 12, 1, true);
-  beamGeo.translate(0, 37, 0);
-  beamGeo.rotateZ(Math.PI / 2);
-  const beam = new THREE.Mesh(beamGeo, beamMat);
-  beam.position.y = 12.1;
-  beam.renderOrder = 6;
-  beam.frustumCulled = false;
-  const beam2 = beam.clone();
-  beam2.rotation.y = Math.PI;
+  // 顶点在原点、沿 +X 展开的开口锥
+  const beamGeo = (radius, len) => new THREE.ConeGeometry(radius, len, 12, 1, true)
+    .translate(0, -len / 2, 0).rotateZ(Math.PI / 2);
+  const outerMat = makeBeamMat('#ffd9a4', 0.9);
+  const coreMat = makeBeamMat('#fff2d8', 1.7);
+  const beamMats = [outerMat, coreMat];
+  const makeArm = (flip) => {
+    const arm = new THREE.Group();
+    const o = new THREE.Mesh(beamGeo(5.4, BEAM_LEN), outerMat);
+    const c = new THREE.Mesh(beamGeo(1.9, BEAM_LEN * 0.86), coreMat);
+    o.renderOrder = 6; c.renderOrder = 7;
+    o.frustumCulled = false; c.frustumCulled = false;
+    arm.add(o, c);
+    if (flip) arm.rotation.y = Math.PI;
+    return arm;
+  };
   const beamPivot = new THREE.Group();
-  beamPivot.position.y = 0;
-  beamPivot.add(beam, beam2);
+  beamPivot.position.y = 12.1;
+  beamPivot.add(makeArm(false), makeArm(true));
+  // 光锥是装饰体，绝不能进镜头遮挡射线：它长 74m，一旦被打中相机会莫名缩到塔里
+  beamPivot.traverse((o) => { o.userData.camIgnore = true; });
   group.add(beamPivot);
+
+  // 灯室光晕：夜里在塔顶糊出一团暖光，让塔本身先亮起来
+  const glowMat = new THREE.SpriteMaterial({
+    map: sparkTexture('rgba(255,236,198,0.95)', 'rgba(255,168,86,0)'),
+    color: new THREE.Color('#ffcf90'),
+    transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const lampGlow = new THREE.Sprite(glowMat);
+  lampGlow.position.y = 12.1;
+  lampGlow.scale.setScalar(7);
+  lampGlow.userData.camIgnore = true;   // 光晕是画上去的，不该挡镜头
+  group.add(lampGlow);
 
   // 三件待修复的灯塔零件（胜利条件）：铜齿轮 / 透镜 / 灯芯油壶
   const parts = [];
@@ -184,12 +246,16 @@ function buildLighthouse(rng) {
     group.add(m);
   }
 
-  const state = { lampOn: 0, installed: 0, beamSpin: 0.42, broken: 1 };
+  const state = { lampOn: 0, installed: 0, beamSpin: 0.42, broken: 1, showcase: 0, level: 0, quality: true };
+
+  // 装几件零件就亮几分：塔不再是一整局都黑着的剪影
+  const INSTALL_LEVEL = [0, 0.34, 0.66, 1];
+  const installLevel = (n) => INSTALL_LEVEL[Math.max(0, Math.min(3, n | 0))];
 
   return {
     group,
     lampMat: glassMat,
-    beamMat,
+    beamMats,
     lamp,
     beamPivot,
     parts,
@@ -216,14 +282,43 @@ function buildLighthouse(rng) {
     setInstalled(n) {
       state.installed = Math.max(0, Math.min(parts.length, n));
     },
+    // setLamp 是「人为强制点亮」的覆盖位（胜利演出用），不与安装进度互相干扰
     setLamp(v) { state.lampOn = Math.max(0, Math.min(1, v)); },
+    // 标题页展示用：不改变游戏进度，只让塔亮起来
+    setShowcase(v) { state.showcase = Math.max(0, Math.min(1, v)); },
+    setQuality(on) { state.quality = !!on; },
+    level() { return state.level; },
+    // 光柱的世界方位角（atan2(z, x) 约定，海面光带着色器用的就是这一套）
+    beamAngle() {
+      beamPivot.getWorldQuaternion(_q);
+      _ax.set(1, 0, 0).applyQuaternion(_q);
+      return Math.atan2(_ax.z, _ax.x);
+    },
     update(dt, time, night) {
-      const on = state.lampOn;
-      glassMat.emissiveIntensity = on * (1.9 + Math.sin(time * 3.1) * 0.1);
+      const lv = Math.max(state.lampOn, installLevel(state.installed), state.showcase);
+      // 一件零件都没装时，只剩一盏将熄的旧灯偶尔咳一下
+      const sputter = lv < 0.02
+        ? Math.max(0, Math.sin(time * 0.62) - 0.982) * 26 * (0.55 + 0.45 * Math.sin(time * 12.7))
+        : 0;
+      const flick = 1 + 0.05 * Math.sin(time * 3.1) + 0.03 * Math.sin(time * 7.7 + 1.2);
+      const on = Math.min(1.2, lv * flick + sputter);
+      state.level = on;
+      glassMat.emissiveIntensity = on * 1.95;
       lamp.intensity = on * 42;
-      const wantOp = night * on * 0.15 * (state.installed >= 3 ? 1 : 0.35);
-      beamMat.opacity += (wantOp - beamMat.opacity) * (1 - Math.exp(-2.4 * dt));
+      glowMat.opacity = Math.min(0.8, on * 0.6 * (0.3 + 0.7 * night));
+      lampGlow.scale.setScalar(6.2 + on * 2.8 + Math.sin(time * 2.3) * 0.3);
+
+      // 光柱射程随安装进度展开
+      const range = state.installed >= 3 ? 1 : (state.installed === 2 ? 0.44 : 0.14);
+      const wantOp = night * on * 0.4 * range;
+      for (let i = 0; i < beamMats.length; i++) {
+        const u = beamMats[i].uniforms;
+        u.uTime.value = time;
+        const want = wantOp * (i === 0 ? 1 : 0.6);
+        u.uOpacity.value += (want - u.uOpacity.value) * (1 - Math.exp(-2.4 * dt));
+      }
       beamPivot.rotation.y += dt * state.beamSpin;
+      beamPivot.visible = state.quality && beamMats[0].uniforms.uOpacity.value > 0.004;
       // 未安装的零件在地上轻轻反光提示
       for (let i = state.installed; i < parts.length; i++) {
         const m = parts[i];
@@ -507,7 +602,7 @@ export function createWorld(opt = {}) {
       lh.layoutParts(slots);
     },
     setBeamQuality(on) {
-      lh.beamPivot.visible = !!on;
+      lh.setQuality(on);
     },
     // 柴堆被捡走 / 货箱被捞起时隐藏模型
     takePile(i) {

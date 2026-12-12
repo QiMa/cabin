@@ -9,6 +9,10 @@ const SHOTS = {
   'fire-night': { p: [-6.5, 12.4], look: [-14.0, 16.0], hour: 21.4, wx: 'clear', pit: 0.06, d: 9.5, pose: 'sit', fire: 1.35 },
   'storm-peak': { p: [0.5, 22.0], deck: 1, look: [4.6, 6.0], hour: 23.4, wx: 'storm', storm: 1, pit: 0.0, d: 10.5, pose: 'idle', lamp: 1, expMul: 1.18 },
   'sea-boat': { boat: [-7.0, 27.0], look: [0.0, 7.0], hour: 12.4, wx: 'cloudy', pit: 0.04, d: 13.5 },
+  // 夜景基线：同一机位换到入夜、灯塔点亮，用来判断夜色与光束的读感
+  'night-lamp': { boat: [-7.0, 27.0], look: [0.0, 7.0], hour: 21.2, wx: 'clear', pit: 0.03, d: 13.5, lamp: 1 },
+  // 破晓前最后一蓝：海上无陆地遮挡，用来验证海面高光与天光过渡
+  'sea-dawnblue': { boat: [-7.0, 27.0], look: [0.0, 7.0], hour: 6.2, wx: 'clear', pit: 0.03, d: 13.5 },
   'reef-cloudy': { p: [7.5, 12.6], look: [-2.0, 15.0], hour: 15.2, wx: 'cloudy', pit: 0.02, d: 11.5, pose: 'reel' },
   'ui-title': { screen: 'title' },
   'ui-help': { p: [2.0, 10.0], hour: 10.0, wx: 'clear', d: 9.0, screen: 'help' },

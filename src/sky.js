@@ -51,6 +51,17 @@ float moonCraters(vec2 uv){
   return c;
 }
 
+// 银河：沿一条大圆铺开的尘埃带，内部再叠暗尘带制造断层
+float milkyWay(vec3 d, float t){
+  vec3 axis = normalize(vec3(0.38, 0.34, -0.86));
+  float band = clamp(1.0 - abs(dot(d, axis)), 0.0, 1.0);
+  band = pow(band, 22.0);
+  vec2 uv = vec2(atan(d.z, d.x) * 2.6, d.y * 5.0) + vec2(t * 0.004, 0.0);
+  float dust = 0.45 + 0.55 * fbm2(uv * 2.4);
+  float lanes = 0.35 + 0.65 * smoothstep(0.28, 0.62, fbm2(uv * 5.1 + 7.3));
+  return band * dust * lanes;
+}
+
 void main(){
   vec3 d = normalize(vDir);
   float up = clamp(d.y, 0.0, 1.0);
@@ -64,8 +75,13 @@ void main(){
 
   // 星空（只在上半球，靠地平线淡出）
   float starMask = smoothstep(-0.02, 0.28, d.y);
-  float stars = starLayer(d, 260.0, uTime) + starLayer(d, 130.0, uTime * 0.7) * 0.7;
+  float stars = starLayer(d, 260.0, uTime) + starLayer(d, 130.0, uTime * 0.7) * 0.7
+    + starLayer(d, 430.0, uTime * 0.35) * 0.4 * uNight;
   col += vec3(0.85, 0.9, 1.0) * stars * uStar * starMask;
+
+  // 银河（只在夜里、且星星已浮现时出现）
+  float mw = milkyWay(d, uTime) * uNight * uStar * smoothstep(0.0, 0.22, d.y);
+  col += mix(vec3(0.26, 0.34, 0.58), vec3(0.60, 0.56, 0.70), mw) * mw * 0.55;
 
   // 太阳
   float above = smoothstep(-0.06, 0.06, uSunDir.y);
@@ -74,14 +90,22 @@ void main(){
   col += uSunCol * (disc * 3.4 + halo) * (0.25 + above);
 
   // 月亮（与太阳相反方向）
-  float md = dot(d, -uSunDir);
-  float moonUp = smoothstep(-0.05, 0.12, -uSunDir.y);
+  vec3 mDir = -uSunDir;
+  float md = dot(d, mDir);
+  float moonUp = smoothstep(-0.05, 0.12, mDir.y);
   float mDisc = smoothstep(0.99946, 0.99962, md);
-  vec2 muv = vec2(sd, sqrt(max(0.0, 1.0 - sd * sd)));
+  // 以月亮为极点的切平面坐标，让陨坑真正落在月面上
+  vec3 mUp = normalize(mix(vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), step(0.95, abs(mDir.y))));
+  vec3 mT = normalize(cross(mUp, mDir));
+  vec3 mB = cross(mDir, mT);
+  vec2 muv = vec2(dot(d, mT), dot(d, mB)) / 0.033;
   vec3 moonCol = vec3(0.92, 0.94, 1.0);
-  col += moonCol * mDisc * 2.3 * moonCraters(muv * 1.4) * moonUp;
+  col += moonCol * mDisc * 2.3 * moonCraters(muv) * moonUp;
   col += moonCol * pow(max(md, 0.0), 900.0) * 0.5 * moonUp;
   col += moonCol * pow(max(md, 0.0), 26.0) * 0.06 * moonUp * uStar;
+
+  // 夜气辉：地平线上方一层极淡冷光，把夜空和雾接起来
+  col += vec3(0.05, 0.09, 0.15) * uNight * uStar * exp(-max(d.y, 0.0) * 7.0) * 0.6;
 
   // 地平线与雾完全融合，避免出现海天交界断层
   float toFog = smoothstep(0.14, -0.06, d.y);

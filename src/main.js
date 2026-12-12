@@ -5,9 +5,10 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 
 import { LAYOUT } from './islandShape.js';
-import { sampleEnv, lightDirection, formatClock } from './env.js';
+import { sampleEnv, lightDirection, formatClock, nightFactor } from './env.js';
 import { createSky } from './sky.js';
 import { createOcean } from './ocean.js';
 import { createIsland } from './island.js';
@@ -126,6 +127,13 @@ const bloom = new UnrealBloomPass(
 );
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+// EffectComposer 会绕开 canvas 的 MSAA（走的是离屏 RT），所以 antialias:true 在这里等于没开。
+// SMAA 用内置的 base64 面积/搜索表，离线可用，成本是 2 个 target + 3 个全屏 pass。
+const smaa = new SMAAPass(
+  renderer.getDrawingBufferSize(new THREE.Vector2()).x,
+  renderer.getDrawingBufferSize(new THREE.Vector2()).y,
+);
+composer.addPass(smaa);
 
 /* ------------------------------ 交互状态 ------------------------------ */
 const WEATHER = {
@@ -219,6 +227,8 @@ window.addEventListener('resize', onResize);
 function applyQuality(lvl) {
   const dpr = Math.min(window.devicePixelRatio || 1, lvl === 'high' ? 2 : lvl === 'low' ? 1 : 1.5);
   renderer.setPixelRatio(dpr);
+  // composer 只在构造时记了一次 pixelRatio，切档后不同步会让所有后处理 RT 尺寸算错
+  composer.setPixelRatio(dpr);
   const sm = lvl === 'high' ? 4096 : lvl === 'low' ? 1024 : 2048;
   sun.shadow.mapSize.set(sm, sm);
   if (sun.shadow.map) {
@@ -226,6 +236,7 @@ function applyQuality(lvl) {
     sun.shadow.map = null;
   }
   state.bloomOn = lvl !== 'low';
+  smaa.enabled = lvl !== 'low';   // 低配省掉 SMAA 的 3 个全屏 pass
   onResize();
 }
 
@@ -256,13 +267,17 @@ if (!SHOWROOM) {
 /* ------------------------------ 主循环 ------------------------------ */
 const clock = new THREE.Clock();
 const sunDir = new THREE.Vector3();
+const wxTint = new THREE.Color();
 let frames = 0;
 let fpsAcc = 0;
+
+// 截图基线用：钉住动画时间，保证同一格的波浪相位/ shader 动画逐次一致，改动前后才好做数值对比
+let frozenTime = null;
 
 function frame() {
   window.__haiyuFrames = (window.__haiyuFrames || 0) + 1;
   const dt = Math.min(clock.getDelta(), 0.05);
-  const time = clock.elapsedTime;
+  const time = frozenTime === null ? clock.elapsedTime : frozenTime;
 
   if (state.flowing) {
     state.hour = (state.hour + dt * 0.35) % 24;
@@ -278,16 +293,22 @@ function frame() {
   env.fogD *= wx.fogMul * (1 + rain * 0.35);
   env.cloudE = clamp(env.cloudE * wx.cloudMul + wx.cloudAdd, 0, 1);
   env.exp *= wx.expMul;
-  // 阴雨调色：天空、雾、海面一起褪向冷灰，避免暖雾糊成奶白
+  // 阴雨调色：天空、雾、海面一起褪向冷灰，避免暖雾糊成奶白。
+  // 但这块灰是「白天的天光反射」，它的亮度比夜空高两个数量级——
+  // 直接按固定比例混进去，夜里多云/下雨就被洗成一片奶白（云还自带自发光）。
+  // 所以先把色板拉向当前夜空色，再按夜色把混合强度压下去，只保留雨意而不牺牲夜晚。
+  const night = nightFactor(env);
   if (wx.mix > 0) {
-    env.top.lerp(wx.tint, wx.mix);
-    env.hor.lerp(wx.tint, wx.mix * 0.85);
-    env.fog.lerp(wx.tint, wx.mix);
-    env.lightCol.lerp(wx.tint, wx.mix * 0.55);
-    env.seaDeep.lerp(wx.tint, wx.mix * 0.45);
-    env.seaShallow.lerp(wx.tint, wx.mix * 0.45);
-    env.specCol.lerp(wx.tint, wx.mix * 0.6);
-    env.cloud.lerp(wx.tint, 0.5);
+    wxTint.copy(wx.tint).lerp(env.top, night * 0.75);
+    const k = wx.mix * (1 - night * 0.78);
+    env.top.lerp(wxTint, k);
+    env.hor.lerp(wxTint, k * 0.85);
+    env.fog.lerp(wxTint, k);
+    env.lightCol.lerp(wxTint, k * 0.55);
+    env.seaDeep.lerp(wxTint, k * 0.45);
+    env.seaShallow.lerp(wxTint, k * 0.45);
+    env.specCol.lerp(wxTint, k * 0.6);
+    env.cloud.lerp(wxTint, 0.5);
   }
 
   lightDirection(env, sunDir);
@@ -308,8 +329,6 @@ function frame() {
 
   scene.fog.color.copy(env.fog);
   scene.fog.density = env.fogD;
-
-  const night = 1 - smooth01(clamp((env.el + 5) / 12, 0, 1));
 
   sky.update(env, sunDir, time, wx.haze);
   ocean.update(env, sunDir, time);
@@ -416,11 +435,33 @@ window.__haiyu = {
     gotoView(key);
     return key;
   },
+  /** 镜头预设表，截图/自动化按同一组机位取数用 */
+  views: VIEWS,
+  /** 直接把镜头摆到位（跳过补间与自动旋转），保证每次截图构图一致 */
+  snapView(key) {
+    const v = VIEWS[key] || VIEWS.wide;
+    controls.autoRotate = false;
+    tween.on = false;
+    camera.position.set(v.pos[0], v.pos[1], v.pos[2]);
+    controls.target.set(v.tgt[0], v.tgt[1], v.tgt[2]);
+    controls.update();
+    return key;
+  },
+  /** 冻结/恢复动画时间（传 null 恢复实时），截图基线专用 */
+  setTime(t) {
+    frozenTime = t === null || t === undefined ? null : Number(t);
+    return frozenTime;
+  },
   setWeather(key) {
     state.weatherKey = key;
     state.weather = WEATHER[key] || WEATHER.clear;
     fx.setRain(state.weather.rain);
     return state.weatherKey;
+  },
+  /** 自动化用：切画质档（'low' | 'mid' | 'high'），走的是和游戏内按钮完全同一条路径 */
+  setQuality(lvl) {
+    applyQuality(lvl);
+    return { level: lvl, dpr: renderer.getPixelRatio(), composerDpr: composer._pixelRatio };
   },
   /** 计算关键物体的屏幕包围盒，供自动化检查用 */
   probe() {

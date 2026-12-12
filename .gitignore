@@ -4,7 +4,21 @@ dist/
 
 # 开发过程中的临时截图（成品在 gallery/）
 shot*.png
+qa-*.png
 *.log
+
+# 画面基线：只把参考基线 pre-* 入库（tools/baseline.py 的 diff/gate 要靠它对照），
+# 每次跑出来的探测/冒烟结果都是可再生的，不进版本库。
+baseline/*.json
+baseline/*.md
+!baseline/pre-cabin.json
+!baseline/pre-cabin.md
+!baseline/pre-dock.json
+!baseline/pre-dock.md
+!baseline/pre-wide.json
+!baseline/pre-wide.md
+tmp/
+qa-out.txt
 
 .env
 .env.*

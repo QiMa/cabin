@@ -127,6 +127,7 @@ export function createGame(opt) {
   const _v = new THREE.Vector3();
   const _v2 = new THREE.Vector3();
   const _sea = { h: 0, gx: 0, gz: 0 };
+  const _lamp = new THREE.Vector3();
 
   /* --------------------------- 零件重新藏好 --------------------------- */
   const parts = [];
@@ -275,7 +276,13 @@ export function createGame(opt) {
   const SCREEN_OF = { summary: 'sum', paused: 'pause' };
 
   function setMode(m) {
+    const wasTitle = G.mode === 'title';
     G.mode = m;
+    // 展厅里灯塔是常亮的（先让玩家看见目标长什么样），离开标题页必须收回，
+    // 否则正式流程一开局灯塔就满功率亮着，装零件的进度感全没了。
+    if (wasTitle && m !== 'title' && world.lighthouse && world.lighthouse.setShowcase) {
+      world.lighthouse.setShowcase(0);
+    }
     const playing = m === 'play';
     input.setEnabled(playing);
     U.setHudVisible(playing || m === 'help');
@@ -1128,6 +1135,13 @@ export function createGame(opt) {
 
     /* 标题：镜头交给展厅，世界继续呼吸 */
     if (G.mode === 'title') {
+      // 展厅里灯塔是亮的：先让玩家看见目标长什么样
+      if (world.lighthouse && world.lighthouse.setShowcase) world.lighthouse.setShowcase(1);
+      if (opt.ocean && opt.ocean.setBeam && world.lighthouse) {
+        const lhl = world.lighthouse;
+        if (_lamp.lengthSq() === 0) lhl.group.getWorldPosition(_lamp);
+        opt.ocean.setBeam(lhl.beamAngle(), night * 0.7, _lamp.x, _lamp.z);
+      }
       world.update(dt, time, env, S.wind, night);
       stepBoatVisual(dt, time);
       dressing.update(dt, time, camera, S.wind);
@@ -1143,6 +1157,13 @@ export function createGame(opt) {
     windTarget = windFor(S.hour);
     S.wind += (windTarget - S.wind) * (1 - Math.exp(-0.5 * dt));
     if (opt.ocean && opt.ocean.setWind) opt.ocean.setWind(S.wind);
+    // 灯塔光柱扫过海面的光带：跟着灯室方位转
+    if (opt.ocean && opt.ocean.setBeam && world.lighthouse) {
+      const lhl = world.lighthouse;
+      if (_lamp.lengthSq() === 0) lhl.group.getWorldPosition(_lamp);
+      const lv = lhl.level ? lhl.level() : 0;
+      opt.ocean.setBeam(lhl.beamAngle(), lv * night * 0.85, _lamp.x, _lamp.z);
+    }
     if (G.storm > 0 && playing) G.storm = Math.min(1, G.storm + dt * 0.045);
     audio.setStorm(G.storm);
     if (audio.setLayer) {
@@ -1233,6 +1254,9 @@ export function createGame(opt) {
     quality = lvl === 'high' ? 'high' : lvl === 'low' ? 'low' : 'mid';
     dressing.setQuality(quality === 'high' ? 'high' : quality === 'low' ? 'low' : 'medium');
     if (world.setBeamQuality) world.setBeamQuality(quality !== 'low');
+    if (world.lighthouse && world.lighthouse.setShowcase) {
+      world.lighthouse.setShowcase(G.mode === 'title' ? 1 : 0);
+    }
     if (opt.onQuality) opt.onQuality(quality);
     syncUI(true);
   }

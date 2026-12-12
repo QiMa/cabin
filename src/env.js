@@ -3,13 +3,24 @@ import * as THREE from 'three';
 
 const KEYS = [
   {
+    // 深夜：压住环境光，让灯火成为唯一的光源（曝光不再抬高夜景）
     t: 0.0, el: -30, az: 118,
-    top: '#0b1730', hor: '#1e2c4a', fog: '#182740',
-    lightCol: '#a9c0e4', lightInt: 0.78,
-    hemiSky: '#2c3d61', hemiGround: '#101617', hemiInt: 0.72, amb: 0.25,
-    star: 1.0, fogD: 0.0072, exp: 1.30, glow: 1.0, bloom: 0.68,
-    seaDeep: '#0a1828', seaShallow: '#0f2c3c', specCol: '#cfe0ff', spec: 0.8,
-    cloud: '#161d2e', cloudE: 0.06,
+    top: '#050d20', hor: '#0d1a34', fog: '#091327',
+    lightCol: '#8fa8cc', lightInt: 0.34,
+    hemiSky: '#0d1d38', hemiGround: '#080f16', hemiInt: 0.46, amb: 0.12,
+    star: 1.15, fogD: 0.0064, exp: 1.02, glow: 1.1, bloom: 0.52,
+    seaDeep: '#050e1e', seaShallow: '#0a1830', specCol: '#8fa4c8', spec: 0.2,
+    cloud: '#101828', cloudE: 0.08,
+  },
+  {
+    // 破晓前最后一蓝：地平线透出一线暖，天空仍是深蓝
+    t: 3.6, el: -22, az: 96,
+    top: '#060f24', hor: '#152440', fog: '#101c33',
+    lightCol: '#8098bd', lightInt: 0.32,
+    hemiSky: '#12233f', hemiGround: '#090f16', hemiInt: 0.46, amb: 0.13,
+    star: 0.92, fogD: 0.0068, exp: 1.04, glow: 1.02, bloom: 0.5,
+    seaDeep: '#061024', seaShallow: '#0c1c34', specCol: '#93a8cc', spec: 0.24,
+    cloud: '#141d30', cloudE: 0.08,
   },
   {
     t: 4.8, el: -6, az: 76,
@@ -19,6 +30,16 @@ const KEYS = [
     star: 0.5, fogD: 0.009, exp: 1.1, glow: 0.9, bloom: 0.58,
     seaDeep: '#0a1626', seaShallow: '#123043', specCol: '#e6c6d8', spec: 0.55,
     cloud: '#3b2f45', cloudE: 0.1,
+  },
+  {
+    // 天光初亮：暖粉地平线抬进深蓝，星星开始退场
+    t: 5.4, el: -9, az: 82,
+    top: '#12294f', hor: '#5b3d55', fog: '#463348',
+    lightCol: '#a68194', lightInt: 0.52,
+    hemiSky: '#342e4c', hemiGround: '#121317', hemiInt: 0.54, amb: 0.17,
+    star: 0.44, fogD: 0.0088, exp: 1.07, glow: 0.86, bloom: 0.56,
+    seaDeep: '#0a1728', seaShallow: '#123043', specCol: '#e0bfd2', spec: 0.5,
+    cloud: '#3a2e44', cloudE: 0.1,
   },
   {
     t: 6.3, el: 4, az: 70,
@@ -75,22 +96,23 @@ const KEYS = [
     cloud: '#6a4a63', cloudE: 0.16,
   },
   {
+    // 入夜：暮光退去，星空与灯火接管画面
     t: 21.8, el: -20, az: 285,
-    top: '#0c1832', hor: '#243352', fog: '#18253c',
-    lightCol: '#9db6dd', lightInt: 0.82,
-    hemiSky: '#2f4064', hemiGround: '#111618', hemiInt: 0.74, amb: 0.26,
-    star: 0.95, fogD: 0.0074, exp: 1.28, glow: 1.0, bloom: 0.66,
-    seaDeep: '#0a1a2e', seaShallow: '#11303f', specCol: '#cfe0ff', spec: 0.85,
-    cloud: '#191f31', cloudE: 0.07,
+    top: '#07112a', hor: '#13203c', fog: '#0c1730',
+    lightCol: '#93accd', lightInt: 0.42,
+    hemiSky: '#16273f', hemiGround: '#0a1017', hemiInt: 0.5, amb: 0.15,
+    star: 1.0, fogD: 0.0066, exp: 1.06, glow: 1.06, bloom: 0.56,
+    seaDeep: '#071326', seaShallow: '#0d2038', specCol: '#a2b4d4', spec: 0.28,
+    cloud: '#131b2c', cloudE: 0.08,
   },
   {
     t: 24.0, el: -30, az: 118,
-    top: '#0b1730', hor: '#1e2c4a', fog: '#182740',
-    lightCol: '#a9c0e4', lightInt: 0.78,
-    hemiSky: '#2c3d61', hemiGround: '#101617', hemiInt: 0.72, amb: 0.25,
-    star: 1.0, fogD: 0.0072, exp: 1.30, glow: 1.0, bloom: 0.68,
-    seaDeep: '#0a1828', seaShallow: '#0f2c3c', specCol: '#cfe0ff', spec: 0.8,
-    cloud: '#161d2e', cloudE: 0.06,
+    top: '#050d20', hor: '#0d1a34', fog: '#091327',
+    lightCol: '#8fa8cc', lightInt: 0.34,
+    hemiSky: '#0d1d38', hemiGround: '#080f16', hemiInt: 0.46, amb: 0.12,
+    star: 1.15, fogD: 0.0064, exp: 1.02, glow: 1.1, bloom: 0.52,
+    seaDeep: '#050e1e', seaShallow: '#0a1830', specCol: '#8fa4c8', spec: 0.2,
+    cloud: '#101828', cloudE: 0.08,
   },
 ];
 
@@ -164,6 +186,16 @@ export function sampleEnv(hour, out = _tmp) {
   out.cloud.copy(a.cloud).lerp(b.cloud, t);
   out.cloudE = mixNum(a.cloudE, b.cloudE, t);
   return out;
+}
+
+/**
+ * 夜色系数：0 = 天光大亮，1 = 深夜。
+ * 灯火、云的自发光、阴雨调色都必须跟着它衰减，否则白天的灰调会在夜里把整幅画洗成奶白。
+ */
+export function nightFactor(env) {
+  const t = Math.min(1, Math.max(0, (env.el + 5) / 12));
+  const s = t * t * (3 - 2 * t);
+  return 1 - s;
 }
 
 /** 太阳方向（低于地平线时返回月亮方向，让水面保留月华反光） */
