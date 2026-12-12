@@ -266,7 +266,8 @@ export function createEffects({ smokeAt, fireAt }) {
     flames.push(m);
     group.add(m);
   }
-  const fireLight = new THREE.PointLight(new THREE.Color('#ff9040'), 0, 20, 2);
+  // 营火的光要「围得住一圈人」就够了：给太远会把整片山坡染成橙色，夜里反而看不出是夜
+  const fireLight = new THREE.PointLight(new THREE.Color('#ff9040'), 0, 12, 2);
   fireLight.position.set(fireAt.x, fireAt.y + 0.6, fireAt.z);
   group.add(fireLight);
 
@@ -420,7 +421,7 @@ export function createEffects({ smokeAt, fireAt }) {
       m.position.set(fireAt.x + Math.sin(i * 2.1) * 0.22, fireAt.y - 0.05, fireAt.z + Math.cos(i * 2.7) * 0.22);
       m.visible = fire > 0.02;
     }
-    fireLight.intensity = 34 * fire * flick;
+    fireLight.intensity = 25 * fire * flick;
     fireLight.color.copy(_fireA).lerp(_fireB, 0.25 + Math.sin(time * 7) * 0.1);
 
     /* --- 萤火虫 --- */

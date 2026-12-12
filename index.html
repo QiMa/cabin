@@ -2,8 +2,11 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>海屿 · 小屋 — Three.js</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+<meta name="theme-color" content="#060a12" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<title>海屿 · 守灯 — 3D</title>
 <style>
   :root {
     --glass: rgba(14, 24, 34, 0.44);
@@ -14,13 +17,14 @@
     --accent: #7fd8d0;
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #060a12; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #060a12; overscroll-behavior: none; }
   body {
     font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
     color: var(--text);
     -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
   }
-  canvas { display: block; }
+  canvas { display: block; touch-action: none; user-select: none; -webkit-user-select: none; }
 
   .overlay { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
   .panel {

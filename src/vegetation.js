@@ -276,24 +276,24 @@ export function createVegetation() {
   // 松树：内坡
   for (let v = 0; v < 2; v++) {
     const geo = makePine(11 + v * 7);
-    group.add(
-      scatter(geo, matTree, v ? 20 : 22, 501 + v * 13, (x, z, h) => {
-        if (!spotOk(x, z, h, { xsMax: 0.82, hMin: 1.9 })) return false;
-        const n = fbm(x * 0.09 + v * 12, z * 0.09 - v * 9, 3, 77);
-        return n > 0.48;
-      }, { sMin: 0.72, sMax: 1.35, sink: 0.1, castShadow: true }),
-    );
+    const m = scatter(geo, matTree, v ? 20 : 22, 501 + v * 13, (x, z, h) => {
+      if (!spotOk(x, z, h, { xsMax: 0.82, hMin: 1.9 })) return false;
+      const n = fbm(x * 0.09 + v * 12, z * 0.09 - v * 9, 3, 77);
+      return n > 0.48;
+    }, { sMin: 0.72, sMax: 1.35, sink: 0.1, castShadow: true });
+    m.name = 'tree';
+    group.add(m);
   }
   // 椰子树：靠海一侧的草滩与沙地交界
   for (let v = 0; v < 2; v++) {
     const geo = makePalm(23 + v * 5);
-    group.add(
-      scatter(geo, matTree, v ? 15 : 17, 909 + v * 31, (x, z, h) => {
-        if (!spotOk(x, z, h, { xsMin: 0.52, xsMax: 0.97, hMin: 0.55, hMax: 3.0, padClear: 6.6 })) return false;
-        const n = fbm(x * 0.12 - v * 30, z * 0.12 + v * 17, 3, 133);
-        return n > 0.44;
-      }, { sMin: 0.78, sMax: 1.2, sink: 0.12, castShadow: true }),
-    );
+    const m = scatter(geo, matTree, v ? 15 : 17, 909 + v * 31, (x, z, h) => {
+      if (!spotOk(x, z, h, { xsMin: 0.52, xsMax: 0.97, hMin: 0.55, hMax: 3.0, padClear: 6.6 })) return false;
+      const n = fbm(x * 0.12 - v * 30, z * 0.12 + v * 17, 3, 133);
+      return n > 0.44;
+    }, { sMin: 0.78, sMax: 1.2, sink: 0.12, castShadow: true });
+    m.name = 'tree';
+    group.add(m);
   }
   // 灌木
   for (let v = 0; v < 2; v++) {
@@ -335,6 +335,11 @@ export function createVegetation() {
     }
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
     group.add(m);
+  }
+
+  // 玩法里只有树会挡人：草、花、灌木标记为可穿过
+  for (const m of group.children) {
+    if (m.name !== 'tree') m.userData.noCollide = true;
   }
 
   return group;

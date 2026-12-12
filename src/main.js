@@ -20,6 +20,7 @@ import {
   createDock, createBoat, createBuoy, createJettyLamp,
   createCampfire, createSign, createRocks, createBoulders, applyBuoyancy,
 } from './props.js';
+import { createGame } from './game/core.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth01 = (x) => x * x * (3 - 2 * x);
@@ -110,7 +111,9 @@ const boat = createBoat();
 const buoy = createBuoy();
 const jetty = createJettyLamp();
 const campfire = createCampfire();
-scene.add(dock, boat.group, buoy.group, jetty.group, campfire.group, createSign(), createRocks(), createBoulders());
+const rocks = createRocks();
+const boulders = createBoulders();
+scene.add(dock, boat.group, buoy.group, jetty.group, campfire.group, createSign(), rocks, boulders);
 
 const fx = createEffects({ smokeAt: cabin.smokeAt, fireAt: campfire.center });
 scene.add(fx.group);
@@ -129,6 +132,8 @@ const WEATHER = {
   clear: { rain: 0, cloudMul: 1, cloudAdd: 0, dim: 1, fogMul: 1, haze: 0.75, tint: new THREE.Color('#9fb0c2'), mix: 0, expMul: 1 },
   cloudy: { rain: 0, cloudMul: 2.6, cloudAdd: 0.14, dim: 0.7, fogMul: 1.35, haze: 1.1, tint: new THREE.Color('#8e99a8'), mix: 0.5, expMul: 0.96 },
   rain: { rain: 1, cloudMul: 3.2, cloudAdd: 0.22, dim: 0.48, fogMul: 1.85, haze: 1.45, tint: new THREE.Color('#556170'), mix: 0.8, expMul: 0.86 },
+  // 风暴之夜：雨更凶，但雾和曝光要给玩家留条能看见灯塔的路
+  storm: { rain: 1, cloudMul: 3.8, cloudAdd: 0.30, dim: 0.62, fogMul: 1.55, haze: 1.5, tint: new THREE.Color('#4a5666'), mix: 0.85, expMul: 1.06 },
 };
 
 const VIEWS = {
@@ -194,15 +199,7 @@ const hud = createHud({
       state.bloomOn = on;
       bloom.enabled = on;
     }
-    else if (kind === 'hi') {
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, on ? 2 : 1.5));
-      sun.shadow.mapSize.set(on ? 4096 : 2048, on ? 4096 : 2048);
-      if (sun.shadow.map) {
-        sun.shadow.map.dispose();
-        sun.shadow.map = null;
-      }
-      onResize();
-    }
+    else if (kind === 'hi') applyQuality(on ? 'high' : 'mid');
   },
 });
 
@@ -214,8 +211,47 @@ function onResize() {
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
   composer.setSize(w, h);
+  if (GAME) GAME.onResize();
 }
 window.addEventListener('resize', onResize);
+
+/* ------------------------------ 画质档位 ------------------------------ */
+function applyQuality(lvl) {
+  const dpr = Math.min(window.devicePixelRatio || 1, lvl === 'high' ? 2 : lvl === 'low' ? 1 : 1.5);
+  renderer.setPixelRatio(dpr);
+  const sm = lvl === 'high' ? 4096 : lvl === 'low' ? 1024 : 2048;
+  sun.shadow.mapSize.set(sm, sm);
+  if (sun.shadow.map) {
+    sun.shadow.map.dispose();
+    sun.shadow.map = null;
+  }
+  state.bloomOn = lvl !== 'low';
+  onResize();
+}
+
+/* ------------------------------- 游戏 ------------------------------- */
+// ?showroom=1 回到纯展示模式（画廊截图用）
+const SHOWROOM = /[?&]showroom=1/.test(location.search);
+let GAME = null;
+if (!SHOWROOM) {
+  GAME = createGame({
+    scene,
+    camera,
+    renderer,
+    state,
+    WEATHER,
+    fx,
+    ocean,
+    boat,
+    jetty,
+    island,
+    cabin,
+    boulders,
+    trees: vegetation,
+    dom: renderer.domElement,
+    onQuality: applyQuality,
+  });
+}
 
 /* ------------------------------ 主循环 ------------------------------ */
 const clock = new THREE.Clock();
@@ -289,27 +325,32 @@ function frame() {
   if (jetty.halo) jetty.halo.material.opacity = night * 0.7;
   boat.lampMat.emissiveIntensity = 0.05 + night * 2.2;
 
-  // 浮筒与船随浪起伏
-  applyBuoyancy(boat.boat, LAYOUT.boat.x, LAYOUT.boat.z, time, state.wind, 1);
+  // 浮筒与船随浪起伏（游戏模式下船由玩法接管）
+  if (!GAME || !GAME.active) applyBuoyancy(boat.boat, LAYOUT.boat.x, LAYOUT.boat.z, time, state.wind, 1);
   applyBuoyancy(buoy.group, LAYOUT.buoy.x, LAYOUT.buoy.z, time, state.wind, 0.55);
   buoy.flag.rotation.y = Math.sin(time * 3.1) * 0.35;
 
   // 特效
   fx.update(dt, time, env, camera, state.wind);
 
+  // 玩法（在灯火之后，灯塔与营火的光强由游戏覆盖）
+  if (GAME) GAME.step(dt, time, env, night, wx);
+
   // 后处理强度
   bloom.strength = env.bloom * (1 - rain * 0.45) * (state.bloomOn ? 1 : 0);
   renderer.toneMappingExposure = env.exp;
 
   // 镜头
-  if (tween.on) {
-    tween.t = Math.min(1, tween.t + dt / tween.dur);
-    const e = smooth01(tween.t);
-    camera.position.lerpVectors(tween.p0, tween.p1, e);
-    controls.target.lerpVectors(tween.g0, tween.g1, e);
-    if (tween.t >= 1) tween.on = false;
+  if (!GAME || !GAME.ownsCamera) {
+    if (tween.on) {
+      tween.t = Math.min(1, tween.t + dt / tween.dur);
+      const e = smooth01(tween.t);
+      camera.position.lerpVectors(tween.p0, tween.p1, e);
+      controls.target.lerpVectors(tween.g0, tween.g1, e);
+      if (tween.t >= 1) tween.on = false;
+    }
+    controls.update();
   }
-  controls.update();
 
   composer.render();
 
@@ -359,6 +400,13 @@ window.__haiyu = {
   ocean,
   sky,
   fx,
+  game: GAME,
+  /** 自动化用：直接开局（fresh=false 读存档），返回当前模式 */
+  play(fresh) {
+    if (!GAME) return null;
+    GAME.start(fresh === undefined ? true : !!fresh);
+    return GAME.mode;
+  },
   setHour(h) {
     state.hour = h;
     state.flowing = false;

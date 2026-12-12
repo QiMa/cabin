@@ -1,5 +1,6 @@
 // 无头截图调试工具：CDP 打开页面 → 抓控制台 → 可选执行脚本 → 截图 + 屏幕包围盒
 // 用法：node tools/shot.mjs [url] [out.png] [等待毫秒] [截图前执行的 JS 表达式]
+// 环境变量：SHOT_PORT 调试端口；SHOT_SIZE 视口（默认 1600x1000）；SHOT_DSF 缩放；SHOT_MOBILE=1 触屏模拟
 import { spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { mkdtempSync } from 'node:fs';
@@ -8,6 +9,9 @@ import path from 'node:path';
 
 const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const PORT = Number(process.env.SHOT_PORT || 9333);
+const MOBILE = process.env.SHOT_MOBILE === '1';
+const [VW, VH] = (process.env.SHOT_SIZE || '1600x1000').split(/[x,]/).map(Number);
+const DSF = Number(process.env.SHOT_DSF || 1);
 const url = process.argv[2] || 'http://127.0.0.1:5173/';
 const out = process.argv[3] || 'shot.png';
 const waitMs = Number(process.argv[4] || 24000);
@@ -22,8 +26,8 @@ const chrome = spawn(CHROME, [
   '--use-angle=swiftshader',
   '--enable-unsafe-swiftshader',
   '--hide-scrollbars',
-  '--window-size=1600,1000',
-  '--force-device-scale-factor=1',
+  `--window-size=${VW},${VH}`,
+  `--force-device-scale-factor=${DSF}`,
   '--autoplay-policy=no-user-gesture-required',
   `--remote-debugging-port=${PORT}`,
   `--user-data-dir=${profile}`,
@@ -108,8 +112,9 @@ await send('Runtime.enable');
 await send('Log.enable');
 await send('Page.enable');
 await send('Emulation.setDeviceMetricsOverride', {
-  width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false,
+  width: VW, height: VH, deviceScaleFactor: DSF, mobile: MOBILE,
 });
+if (MOBILE) await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
 await send('Page.navigate', { url });
 
 // 等着色器编译完、首帧渲染出来（软件渲染可能要十几秒）
