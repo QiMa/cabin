@@ -102,6 +102,10 @@ uniform vec3 uLampPos;
 uniform vec3 uBeamCol;
 uniform float uBeamA;
 uniform float uBeamOn;
+uniform float uNight;
+uniform float uFTSpread;
+uniform float uFTScale;
+uniform vec3 uFTChroma;
 
 vec3 skyLike(vec3 d){
   float y = clamp(d.y, 0.0, 1.0);
@@ -142,7 +146,12 @@ void main(){
   spec *= mix(0.3, 1.15, sparkle);
   col += uSpecCol * spec * uSpec;
 
-  // 波峰白浪
+  // 波峰白浪。crest 是波高的平滑函数，同一条波带上的波峰会一起发白（白天那条塑料白带）。
+  // 试过在这里乘一层噪声把波峰打碎成颗粒：白天不受影响，夜里也确实是泡沫主导海面——
+  // 把 uFoamCol 强制成黑，海面亮度掉 55%、相邻像素梯度掉 3.4 倍。但噪声本身换不回颗粒感：
+  // 同相位扫描 10 组（scale 2.15~22 × amp 0.4/0.7），最好的也只把 g1 抬 11%、g8 抬 1%，
+  // 而奶白改前到改后是 2.216 → 1.329（-40%）。增益全落在 1 像素抖动上，再往上就是闪烁。
+  // 夜间海面的层次由 uFoamCol 决定，想再抬只能重新提亮泡沫，那正是「荧光漆」的成因，不再动。
   float crest = smoothstep(0.42, 0.92, vH / max(0.25, uAmpRef * uWind)) * (0.30 + 0.7 * smoothstep(0.7, 1.6, uWind));
 
   // 岸边浪花：随潮汐呼吸的花边
@@ -153,7 +162,27 @@ void main(){
   float lace = smoothstep(0.30, 0.72, laceA * 0.7 + laceB * 0.45);
   float swash = exp(-pow((wash - 0.1 - 0.42 * sin(uTime * 0.62 + length(vW.xz) * 0.42)) / 0.34, 2.0));
   float foam = clamp(crest * 0.6 + edge * lace * 0.95 + swash * 0.55 * edge, 0.0, 1.0);
-  col = mix(col, uFoamCol, foam * 0.92);
+  // 夜间泡沫只动色相，不动亮度（试过给亮度分档，量完撤了，见下）。
+  // 试过按「离岸远近」把亮度重新铺开——外海碎白压暗、贴岸浪沫提亮，物理上很像样，
+  // 九组配对扫下来还是不成立，原因不是参数没调对，是面积权重站在对面：
+  //   off=0.5/on=1.5  seaMean +0.05  dark +0.74  seaSpread +1.57  grad 1.011
+  //   off=1.0/on=1.0  seaMean -0.48  dark +2.11  seaSpread +0.67  grad 0.982
+  //   off=1.0/on=0.0  seaMean -0.90  dark +2.54  seaSpread -1.18  grad 0.957
+  // 深水占了海面的绝大部分，offshore 一压暗就把整片海面拖下去，dark 立刻涨（夜里最暗那格
+  // 58.06，门槛 62，余量只有 3.94）。想把均值拉回来就得把贴岸那一端抬得很高，而「贴岸一条
+  // 高亮白边」正是荧光漆本身。最好的均值中性点只把 seaSpread 撑开 1.57——基准是 40~90，
+  // 也就是 2~4%，肉眼看不见。所以：亮度不动，只拆色相。
+  // 这一条是真的有增益：上一轮实测 c4 237→271（+34）而 mean 和 dark 都不动，
+  // 顺手把「夜面唯一单色」那条已知遗留拆掉。DEV 是等亮度的，但「等亮度」必须对
+  // 当前这个泡沫色算，不是对白色算——见 uFTChroma 的推导。
+  vec3 foamCol = uFoamCol;
+  if (uNight > 0.002) {
+    // 与 foam 去相关的高频噪声：crest 决定哪里发白，这层决定那片白偏暖还是偏冷，
+    // 两者不同相，波峰就不会整条一起变白。
+    float n = fbm2(vW.xz * uFTScale + vec2(uTime * 0.07, -uTime * 0.055)) / 0.9375;
+    foamCol = uFoamCol * (1.0 + uFTSpread * (n - 0.5) * uFTChroma);
+  }
+  col = mix(col, foamCol, foam * 0.92);
 
   // 灯塔扫过海面的光带：一条随方位角转的扇形，被碎浪与细波切成断续的反光
   if (uBeamOn > 0.002) {
@@ -204,6 +233,22 @@ export function createOcean() {
     uBeamCol: { value: new THREE.Color('#ffd9a4') },
     uBeamA: { value: 0 },
     uBeamOn: { value: 0 },
+    uNight: { value: 0 },
+    // 4 是扫出来的上限，不是调出来的手感：乘子 = 1 ± spread*0.5*0.400，
+    // spread>5 会把 R/B 打成负数、被截成青绿色偏——c4 到 8 还在涨（+58）但那是伪影不是增益。
+    // spread=4 实测 c4 +33.7、grad 1.004 / g16 1.001、seaMean +0.03、dark -0.11，六格全绿。
+    uFTSpread: { value: 4 },
+    // 0.85 是扫出来的：>=1.7 完全惰性（一个 fbm2 胞元只有 0.6 世界单位，落在亚像素），
+    // <=0.4 会把 g4/g8/g16 拉平（低频调制稀释了原有结构）。
+    uFTScale: { value: 0.85 },
+    // R/B 固定 ±0.400，G 在 setEnv 里按当前 uFoamCol 反解，使色度轴对「这个颜色」等亮度。
+    // 常量向量写死成 vec3(0.4,-0.078,-0.4) 是错的：0.2126*0.4+0.7152*(-0.078)+0.0722*(-0.4)
+    // = +0.0004 只对 (1,1,1) 消掉，乘子实际作用在线性 uFoamCol 上，真实权重是
+    // Σ wᵢ·foamColᵢ·cᵢ。对 #5e6f8c（0.11193/0.15896/0.26225）算出来是 -0.006923，
+    // = 泡沫自身亮度 0.15642 的 -4.43%，spread=4 时带出 ±8.9% 的峰值亮度摆动。
+    // 均值确实守住了（(n-0.5) 均值≈0，实测 seaMean +0.08），但那是均值中性不是逐点等亮度——
+    // 噪声波谷压暗、波峰提亮，等价于偷偷给夜间海面加了对比度。
+    uFTChroma: { value: new THREE.Vector3(0.4, 0, -0.4) },
   };
 
   const mat = new THREE.ShaderMaterial({
@@ -237,7 +282,21 @@ export function createOcean() {
       uniforms.uSunDir.value.copy(sunDir);
       // 泡沫是被天光照亮的白色漫反射面，不是自发光贴图。原先写死 #eef7f6，
       // 深夜的海面亮度只有它的百分之一，岸边那道浪花就像刷了荧光漆，把夜的层次全顶掉了。
-      uniforms.uFoamCol.value.copy(FOAM_DAY).lerp(FOAM_NIGHT, nightFactor(env));
+      const night = nightFactor(env);
+      uniforms.uFoamCol.value.copy(FOAM_DAY).lerp(FOAM_NIGHT, night);
+      uniforms.uNight.value = night;
+
+      // 色度轴的 G 必须对「当前这个泡沫色」等亮度，不能对白色算。
+      // 乘子作用在线性 uFoamCol 上（THREE.ColorManagement 已把 sRGB 转进工作空间），
+      // 逐点亮度变化 = Σ wᵢ·foamColᵢ·cᵢ·spread·(n-0.5)，要它不偏亮度就令点积为 0：
+      //   wR·fR·cR + wG·fG·cG + wB·fB·cB = 0   →  cG = -(wR·fR·cR + wB·fB·cB)/(wG·fG)
+      // 对 #5e6f8c 解出 cG = -0.01711，比原先写死的 -0.078 小 4.6 倍。
+      // 每次 setEnv 重解是因为 uFoamCol 随夜因子连续插值，白天到深夜颜色一直在走，
+      // 写死任何一个数都会在插值途中失准。fG 退化（接近黑）时点积本来就无关紧要，钳住防爆。
+      const f = uniforms.uFoamCol.value;
+      const cR = 0.4, cB = -0.4;
+      const g = (0.2126 * f.r * cR + 0.0722 * f.b * cB) / (0.7152 * Math.max(f.g, 1e-4));
+      uniforms.uFTChroma.value.set(cR, -Math.min(Math.max(g, -1), 1), cB);
     },
     setWind(w) {
       uniforms.uWind.value = w;
