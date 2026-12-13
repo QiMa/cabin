@@ -14,6 +14,7 @@ import { createCameraRig } from './camera.js';
 import { createPlayer } from './player.js';
 import { createWorld } from './world.js';
 import { createDressing } from './dressing.js';
+import { createFloatText } from './floatText.js';
 import { createUI } from './ui.js';
 import { pickSpecies, rollSize, fishValue, createFishMesh } from './fish.js';
 import { applyBuoyancy } from '../props.js';
@@ -25,6 +26,13 @@ const HOUR_RATE = 1 / 11.5;      // 一个白天约 184 秒
 const STORM_RATE = 1 / 9.5;      // 风暴夜：22:00→06:00 共 8 小时 ≈ 76 秒
 const TOTAL_DAYS = 3;
 const WX_ZH = { clear: '晴', cloudy: '多云', rain: '雨', storm: '风暴' };
+// 飘字锚点高度，相对玩家脚底 / 道具本体。floatText 的 depthTest 是**有意**开着的
+// （见 floatText.js:109），字被屋梁、帽檐、道具挡住是本来的行为，不是渲染缺陷。
+// 这个数只是把原先六处散写的 1.62 / 1.25 / 1.7 统一成一个锚点，**别指望它治遮挡**：
+// 从 1.62 抬到 2.05 实测 occluded 没降（遮挡物挡在视线方向前面 0.4~1.0 单位，
+// 竖着挪 0.43 绕不开），量法和结论见 docs/visual-baseline.md「抬锚点治不了遮挡」。
+// 导出是给 tools/floatprobe.mjs 用的：探针必须测**上线的那个值**，不能自己抄一份。
+export const FLOAT_Y = 2.05;
 
 // 任务表：每天三条，prog 由 g.prog 里的同名计数驱动
 const TASK_SET = [
@@ -92,6 +100,9 @@ export function createGame(opt) {
   scene.add(world.group);
   const dressing = createDressing({ quality: 'medium', max: 1500, seed: 99117 });
   scene.add(dressing.group);
+  // 飘字：把「拿到了什么」钉回它发生的那个点，toast 在屏幕上方补不上的空间感
+  const floats = createFloatText({ quality: 'medium' });
+  scene.add(floats.group);
   const player = createPlayer({ scene, colliders: world.colliders });
 
   const rig = createCameraRig(camera, {
@@ -609,6 +620,7 @@ export function createGame(opt) {
     bump('sell', sum);
     audio.sfx('coin');
     dressing.spark(_v.set(LAYOUT.dock.x - 2.45, LAYOUT.dock.deckY + 1.2, LAYOUT.dock.z0 + 1.1), 1.1);
+    floats.pop(`+${sum} 金`, _v.set(LAYOUT.dock.x - 2.45, LAYOUT.dock.deckY + FLOAT_Y, LAYOUT.dock.z0 + 1.1), { kind: 'gold', size: 1.15 });
     toast(`卖了 ${sum} 金`, 'gold');
     U.buildShop(shopItems(), G.coins);
   }
@@ -639,6 +651,7 @@ export function createGame(opt) {
       audio.sfx('step', { rate: 0.7, vol: 0.8 });
       audio.sfx('pickup');
       dressing.puff(_v.copy(player.pos).setY(player.pos.y + 0.5), 0.9);
+      floats.pop(`+${got} 柴`, _v.copy(player.pos).setY(player.pos.y + FLOAT_Y), { kind: 'good' });
       toast(`+${got} 柴`, 'good');
     });
     audio.sfx('reel', { rate: 1.6, vol: 0.5 });
@@ -653,6 +666,7 @@ export function createGame(opt) {
       bump('sell', val);
       audio.sfx('pickup');
       dressing.ring(_v.copy(player.pos), 1.8, 0.7);
+      floats.pop(`+${val} 金`, _v.copy(player.pos).setY(player.pos.y + FLOAT_Y), { kind: 'gold' });
       toast(`货箱里是干货 +${val} 金`, 'gold');
     });
     audio.sfx('hullHit', { vol: 0.6 });
@@ -665,6 +679,7 @@ export function createGame(opt) {
     audio.sfx('star');
     dressing.ring(_v.set(parts[i].x, parts[i].y + 0.2, parts[i].z), 2.2, 0.9, {});
     dressing.spark(_v.set(parts[i].x, parts[i].y + 0.9, parts[i].z), 1.4);
+    floats.pop('+1 件', _v.set(parts[i].x, parts[i].y + FLOAT_Y, parts[i].z), { kind: 'gold', size: 1.15 });
     toast(`找到零件 · 还差 ${3 - G.partsInstalled - G.partsCarried} 件`, 'gold');
     rig.shake(0.18);
   }
@@ -685,6 +700,7 @@ export function createGame(opt) {
       toast('灯塔亮了', 'gold');
       endGame(true);
     } else {
+      floats.pop('+1 件', _v.copy(player.pos).setY(player.pos.y + FLOAT_Y), { kind: 'good' });
       toast(`装好第 ${n} 件`, 'good');
       save();
     }
@@ -773,6 +789,7 @@ export function createGame(opt) {
       }
       endFishing(`${sp.zh} · ${size.toFixed(2)} m · 值 ${value} 金`, 'gold', 'catch');
       popFish(sp, size);
+      floats.pop(`+${value} 金`, _v.copy(player.pos).setY(player.pos.y + FLOAT_Y), { kind: 'gold' });
     }
     const s = rod.spot || { x: player.pos.x, z: player.pos.z };
     dressing.splash(_v.set(s.x, evalSea(s.x, s.z, G.t, S.wind).h, s.z), 1.5);
@@ -1145,6 +1162,7 @@ export function createGame(opt) {
       world.update(dt, time, env, S.wind, night);
       stepBoatVisual(dt, time);
       dressing.update(dt, time, camera, S.wind);
+      floats.update(dt, camera);
       audio.update(dt);
       if (fx && fx.setFire) fx.setFire(0);
       input.endFrame();
@@ -1230,6 +1248,7 @@ export function createGame(opt) {
     world.update(dt, time, env, S.wind, night);
     stepBoatVisual(dt, time);
     dressing.update(dt, time, camera, S.wind);
+    floats.update(dt, camera);
     audio.update(dt);
     if (opt.jetty) opt.jetty.light.intensity = night * (42 + G.storm * 30);
 
@@ -1253,6 +1272,7 @@ export function createGame(opt) {
   function setQuality(lvl) {
     quality = lvl === 'high' ? 'high' : lvl === 'low' ? 'low' : 'mid';
     dressing.setQuality(quality === 'high' ? 'high' : quality === 'low' ? 'low' : 'medium');
+    floats.setQuality(quality === 'high' ? 'high' : quality === 'low' ? 'low' : 'medium');
     if (world.setBeamQuality) world.setBeamQuality(quality !== 'low');
     if (world.lighthouse && world.lighthouse.setShowcase) {
       world.lighthouse.setShowcase(G.mode === 'title' ? 1 : 0);
@@ -1288,6 +1308,6 @@ export function createGame(opt) {
     onResize,
     toTitle,
     start: (fresh) => handlers.start(fresh),
-    G, rig, world, player, dressing, input, audio, U, vessel, rod, parts,
+    G, rig, world, player, dressing, floats, input, audio, U, vessel, rod, parts,
   };
 }

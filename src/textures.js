@@ -205,6 +205,52 @@ export function rainTexture() {
   return tex;
 }
 
+// 世界空间飘字要用的字集：数字 + 正负号 + 三种资源单位。4×4 = 16 格，够用还有余量。
+const GLYPHS = '0123456789+-金柴件';
+const GCOLS = 4, GROWS = 4, GCELL = 128;
+
+/**
+ * 飘字字形图集：把 15 个字画进一张 512×512 的图（4×4 格，每格 128px）。
+ * 这样任意一条「+3 柴」都只是一串三角形取自同一张贴图，
+ * 不必为每条文字单独建纹理——纹理预算里只多这一张。
+ * 字格四周留 16px 透明沟槽，采样时再往里缩一个像素，mipmap 就不会把邻格糊进来。
+ */
+export function glyphAtlas() {
+  const cv = canvas(GCOLS * GCELL);
+  cv.height = GROWS * GCELL;
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, cv.width, cv.height);
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = 'bold 88px "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif';
+  g.lineJoin = 'round';
+  g.miterLimit = 2;
+  for (let i = 0; i < GLYPHS.length; i++) {
+    const cx = (i % GCOLS) * GCELL + GCELL * 0.5;
+    const cy = ((i / GCOLS) | 0) * GCELL + GCELL * 0.54;
+    g.lineWidth = 16;
+    g.strokeStyle = 'rgba(26,17,11,0.96)';
+    g.strokeText(GLYPHS[i], cx, cy);
+    g.fillStyle = '#ffffff';
+    g.fillText(GLYPHS[i], cx, cy);
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = 4;
+  return {
+    tex,
+    cols: GCOLS,
+    rows: GROWS,
+    cell: GCELL,
+    /** 字符 → 字格序号；不在字集里返回 -1（调用方跳过该字符） */
+    glyphOf(ch) { return GLYPHS.indexOf(ch); },
+  };
+}
+
 function shade(hex, mul) {
   const n = parseInt(hex.slice(1), 16);
   const r = Math.min(255, Math.round(((n >> 16) & 255) * mul));
