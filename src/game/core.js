@@ -363,6 +363,19 @@ export function createGame(opt) {
   let wxKey = 'clear';
   let windTarget = 0.85;
 
+  /* 环境层去抖。setLayer 内部走 rampTo(0.9s)：先 cancelAndHold 再起新斜坡，
+     所以每帧无脑重下会把渐变永远掐在半路（有效响应退化成指数逼近），还把
+     automation 事件刷满图。死区 0.02 让一次天候切换只产生几件事件，手感不变。 */
+  const layerLast = {};
+  function setLayerIf(name, v) {
+    if (!audio.setLayer) return;
+    const prev = layerLast[name];
+    if (prev === undefined || Math.abs(v - prev) > 0.02) {
+      layerLast[name] = v;
+      audio.setLayer(name, v);
+    }
+  }
+
   function setWeather(key, force) {
     if (key === wxKey && !force) return;
     wxKey = key;
@@ -1185,8 +1198,22 @@ export function createGame(opt) {
     if (G.storm > 0 && playing) G.storm = Math.min(1, G.storm + dt * 0.045);
     audio.setStorm(G.storm);
     if (audio.setLayer) {
-      audio.setLayer('fire', G.fire > 0.05 ? clamp(1 - Math.hypot(player.pos.x - LAYOUT.campfire.x, player.pos.z - LAYOUT.campfire.z) / 9, 0, 1) : 0);
-      audio.setLayer('night', clamp(night - G.storm, 0, 1) * (player.mode === 'swim' ? 0.35 : 1));
+      // 六层里 sea 是底床，保持默认恒定；fire/night 早就接着玩法了。
+      // rain/wind/gull 此前没有任何人写：user.rain 恒为 0，整套雨声引擎
+      // （高通噪声床 + rainTick 滴水）在下雨的日子和风暴之夜全程静音，
+      // 而海鸥不分昼夜、连风暴里都每 6~16 秒叫一次。这里把三层接到已有信号上。
+      const wxRain = S.weather && S.weather.rain ? 1 : 0;
+      // S.weather.rain 只有 0/1 两档，音量得由风暴定：小雨铺底，暴雨吃满
+      setLayerIf('rain', wxRain ? (G.storm > 0 ? 0.62 + 0.38 * G.storm : 0.5) : 0);
+      // S.wind 已经含了天候与风暴抬升（见 windFor），量程 0.3~2.0。0.26 的斜率
+      // 让晴日约 0.18、雨天约 0.31，仍贴着原默认 0.35；风暴那一份留给 setStorm
+      // 的 +0.34 去抬，免得同一件事被加两遍。
+      // 注意 islandShape 的 clamp 没有默认上下界（audio.js 里那个才有），漏传就是 NaN
+      setLayerIf('wind', clamp(S.wind * 0.26, 0, 1));
+      // 海鸥是昼行性的：入夜收声，起风也不叫；0.5 对齐原默认电平，白天听不出差别
+      setLayerIf('gull', (1 - night) * clamp(1 - 2.2 * G.storm, 0, 1) * 0.5);
+      setLayerIf('fire', G.fire > 0.05 ? clamp(1 - Math.hypot(player.pos.x - LAYOUT.campfire.x, player.pos.z - LAYOUT.campfire.z) / 9, 0, 1) : 0);
+      setLayerIf('night', clamp(night - G.storm, 0, 1) * (player.mode === 'swim' ? 0.35 : 1));
     }
 
     /* 输入 */

@@ -73,6 +73,13 @@ export function createAudio(opts = {}) {
   /** 有明确时长的渐变，用于总线与层音量 */
   function rampTo(p, v, dur) {
     if (!ctx) return;
+    // 层音量是玩法侧算出来的浮点，一路没有兜底：任何一环出了 NaN/Infinity，
+    // linearRampToValueAtTime 会直接抛错并冒泡穿整个主循环，一次算错就把音频
+    // 连同画面一起带走。这里宁可停在当前值，也不让一个数污染整帧。
+    if (!Number.isFinite(v) || !Number.isFinite(dur)) {
+      warnOnce('rampTo', `[audio] 音量渐变收到非有限值，已忽略并保持当前值：v=${v} dur=${dur}`);
+      return;
+    }
     const t = ctx.currentTime;
     hold(p, t);
     p.linearRampToValueAtTime(v, t + dur);
@@ -81,6 +88,7 @@ export function createAudio(opts = {}) {
   /** 无级平滑，用于风暴、闷音这类连续手感量 */
   function glide(p, v) {
     if (!ctx) return;
+    if (!Number.isFinite(v)) { warnOnce('glide', `[audio] 平滑量收到非有限值，已忽略：${v}`); return; }
     p.setTargetAtTime(v, ctx.currentTime, 0.09);
   }
 
@@ -749,6 +757,23 @@ export function createAudio(opts = {}) {
     }
   }
 
+  /**
+   * 环境层电平快照（只读），给 tools/audioprobe.mjs 用。
+   * user 是"这层有没有源"，level 是算上 TRIM 与风暴抬风之后的实际增益目标；
+   * 两者的关系跟 applyLayer 完全一致，别在这儿另算一套。
+   * 事件层（雨滴、海鸥）由 user 直接把关——rainTick 要求 user.rain > 0.02，
+   * 所以这组数字就是"到底响不响"的代理，不必真的接上声卡去测。
+   */
+  function layers() {
+    const out = {};
+    for (const n of LAYERS) {
+      let v = user[n];
+      if (n === 'wind') v = clamp(v + 0.34 * stormAmt);
+      out[n] = { user: user[n], level: v * TRIM[n] };
+    }
+    return out;
+  }
+
   return {
     get ready() {
       return !!ctx && ctx.state === 'running';
@@ -760,6 +785,7 @@ export function createAudio(opts = {}) {
     setEnabled,
     setBus,
     setLayer,
+    layers,
     setStorm,
     sfx,
     setLowPass,
