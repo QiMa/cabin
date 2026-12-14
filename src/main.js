@@ -139,7 +139,14 @@ composer.addPass(smaa);
 const WEATHER = {
   clear: { rain: 0, cloudMul: 1, cloudAdd: 0, dim: 1, fogMul: 1, haze: 0.75, tint: new THREE.Color('#9fb0c2'), mix: 0, expMul: 1 },
   cloudy: { rain: 0, cloudMul: 2.6, cloudAdd: 0.14, dim: 0.7, fogMul: 1.35, haze: 1.1, tint: new THREE.Color('#8e99a8'), mix: 0.5, expMul: 0.96 },
-  rain: { rain: 1, cloudMul: 3.2, cloudAdd: 0.22, dim: 0.48, fogMul: 1.85, haze: 1.45, tint: new THREE.Color('#556170'), mix: 0.8, expMul: 0.86 },
+  // 雨夜的可读性档位在 12-12 给风暴做补偿时被漏下了：三项惩罚都比重度风暴更狠，
+  // 于是「普通下雨」成了全场景最难看清的天气（wide 夜景暗部 55.8%，陆地带 p95 只剩 18.4）。
+  // 补偿只写在 *Night 三项里、只在夜里生效：白天的 dim/fogMul/expMul 保持 12-07 原值。
+  // 直接改白天那三项会连白天的雨一起提亮（实测雨夜修好后雨天正午 mean 冲到 72.0，
+  // 比风暴还亮），而白天画面本来就有基线可比，不该为了救夜景把它一起动掉。
+  // 雨的身份靠云量、雨丝和冷灰调色说话，不靠把陆地压成一块死黑。
+  rain: { rain: 1, cloudMul: 3.2, cloudAdd: 0.22, dim: 0.48, fogMul: 1.85, haze: 1.45, tint: new THREE.Color('#556170'), mix: 0.8, expMul: 0.86,
+    dimNight: 0.68, fogMulNight: 1.5, expMulNight: 1.0 },
   // 风暴之夜：雨更凶，但雾和曝光要给玩家留条能看见灯塔的路
   storm: { rain: 1, cloudMul: 3.8, cloudAdd: 0.30, dim: 0.62, fogMul: 1.55, haze: 1.5, tint: new THREE.Color('#4a5666'), mix: 0.85, expMul: 1.06 },
 };
@@ -288,16 +295,23 @@ function frame() {
   const env = sampleEnv(state.hour);
   const wx = state.weather;
   const rain = fx.rainAmount;
-  env.lightInt *= wx.dim * (1 - rain * 0.12);
+  // 夜色提前算：下面的 *Night 补偿要按它插值。nightFactor 只看太阳仰角 env.el，
+  // 不受这三个乘子影响，所以提到相乘之前不改变它的值。
+  const night = nightFactor(env);
+  // 天气只声明了白天值；*Night 缺省就沿用白天值，因此 clear/cloudy/storm 完全不受这段影响。
+  const mixN = (day, nxt) => day + (nxt === undefined ? 0 : nxt - day) * night;
+  const dim = mixN(wx.dim, wx.dimNight);
+  const fogMul = mixN(wx.fogMul, wx.fogMulNight);
+  const expMul = mixN(wx.expMul, wx.expMulNight);
+  env.lightInt *= dim * (1 - rain * 0.12);
   env.hemiInt *= 1 - rain * 0.28;
-  env.fogD *= wx.fogMul * (1 + rain * 0.35);
+  env.fogD *= fogMul * (1 + rain * 0.35);
   env.cloudE = clamp(env.cloudE * wx.cloudMul + wx.cloudAdd, 0, 1);
-  env.exp *= wx.expMul;
+  env.exp *= expMul;
   // 阴雨调色：天空、雾、海面一起褪向冷灰，避免暖雾糊成奶白。
   // 但这块灰是「白天的天光反射」，它的亮度比夜空高两个数量级——
   // 直接按固定比例混进去，夜里多云/下雨就被洗成一片奶白（云还自带自发光）。
   // 所以先把色板拉向当前夜空色，再按夜色把混合强度压下去，只保留雨意而不牺牲夜晚。
-  const night = nightFactor(env);
   if (wx.mix > 0) {
     wxTint.copy(wx.tint).lerp(env.top, night * 0.75);
     const k = wx.mix * (1 - night * 0.78);
