@@ -23,8 +23,8 @@ function pct(sorted, p) {
   return sorted[i];
 }
 
-/** 一帧 RGBA（左下原点）→ 全部基线数值 */
-function measure(px, W, H) {
+/** 一帧 RGBA（左下原点）→ 全部基线数值（export 供 tools/rainattr.mjs 等探针复用，定义未变） */
+export function measure(px, W, H) {
   const n = W * H;
   const lum = new Float32Array(n);
   const quant = new Set();

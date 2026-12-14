@@ -6,6 +6,8 @@ dist/
 shot*.png
 qa-*.png
 *.log
+# 探针的原始输出（可再跑一遍生成，结论进注释和提交信息，原文不入库）
+*.out.txt
 
 # 画面基线：只把参考基线 pre-* 入库（tools/baseline.py 的 diff/gate 要靠它对照），
 # 每次跑出来的探测/冒烟结果都是可再生的，不进版本库。
