@@ -145,7 +145,11 @@ const WEATHER = {
   // 直接改白天那三项会连白天的雨一起提亮（实测雨夜修好后雨天正午 mean 冲到 72.0，
   // 比风暴还亮），而白天画面本来就有基线可比，不该为了救夜景把它一起动掉。
   // 雨的身份靠云量、雨丝和冷灰调色说话，不靠把陆地压成一块死黑。
-  rain: { rain: 1, cloudMul: 3.2, cloudAdd: 0.22, dim: 0.48, fogMul: 1.85, haze: 1.45, tint: new THREE.Color('#556170'), mix: 0.8, expMul: 0.86,
+  // 12-14 白天雾修正：rain.fogMul 1.85→1.2（夜间 fogMulNight=1.5 不动，夜档门禁全部不受影响）。
+  // 雾本是风暴的地盘：风暴等效 1.55×1.35=2.09，雨的 1.85×1.35=2.50 反而最浓——
+  // wide 正午 c4 只剩晴天 55%、整幅画糊成一块冷灰。1.2 → 等效 1.62，落在多云(1.35)与风暴(2.09)之间；
+  // 探针实测：c4 收回 fog1.0 增益的 ~71%（wide 8h 186→253 / 晴 294），dock 暗部 2.05% 不过 knee（<1.1 才跳变）。
+  rain: { rain: 1, cloudMul: 3.2, cloudAdd: 0.22, dim: 0.48, fogMul: 1.2, haze: 1.45, tint: new THREE.Color('#556170'), mix: 0.8, expMul: 0.86,
     dimNight: 0.68, fogMulNight: 1.5, expMulNight: 1.0 },
   // 风暴之夜：雨更凶，但雾和曝光要给玩家留条能看见灯塔的路
   storm: { rain: 1, cloudMul: 3.8, cloudAdd: 0.30, dim: 0.62, fogMul: 1.55, haze: 1.5, tint: new THREE.Color('#4a5666'), mix: 0.85, expMul: 1.06 },
