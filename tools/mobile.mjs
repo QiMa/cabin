@@ -163,18 +163,27 @@ export async function run() {
   } else bad('no pile to chop');
 
   /* 7. 双指捏合 = 缩放 */
-  // 两根手指都要落在「看视角」区域：落在左下就会有一根被摇杆吃掉，捏合永远不生效
+  // 两根手指都要落在「看视角」区域：isStickZone 按整屏宽高百分比把左下划给摇杆
+  // （x < W*0.46 且 y > H*0.34），锚点必须避开那块，否则会被摇杆吃掉一根，
+  // lookPtr 永远攒不到两根，捏合静默失效。写死竖屏像素在横屏就会整片落进摇杆区
+  // ——曾据此误判成相机缩放坏了，其实是锚点撞了摇杆区。所以按 W/H 取点，
+  // 并把「没撞进摇杆区」也断言出来：换个视口再翻车时能一眼看懂，不用重查一遍。
+  const zoneX = W * 0.46, zoneY = H * 0.34;
+  const py = Math.round(H * 0.30);
+  const ax = Math.round(W * 0.60), bx = Math.round(W * 0.82);
+  out.stickZone = [Math.round(zoneX), Math.round(zoneY)];
+  if (ax - 40 < zoneX && py > zoneY) bad('pinch anchors inside stick zone');
   const d0 = g.rig.dist;
-  dom.dispatchEvent(pev('pointerdown', 41, 240, 200));
-  dom.dispatchEvent(pev('pointerdown', 42, 320, 200));
-  dom.dispatchEvent(pev('pointermove', 41, 200, 200));   // 先立基准间距
-  dom.dispatchEvent(pev('pointermove', 42, 360, 200));
-  dom.dispatchEvent(pev('pointermove', 41, 180, 200));   // 张开 160px
-  dom.dispatchEvent(pev('pointermove', 42, 380, 200));
+  dom.dispatchEvent(pev('pointerdown', 41, ax, py));
+  dom.dispatchEvent(pev('pointerdown', 42, bx, py));
+  dom.dispatchEvent(pev('pointermove', 41, ax, py));        // 先立基准间距
+  dom.dispatchEvent(pev('pointermove', 42, bx, py));
+  dom.dispatchEvent(pev('pointermove', 41, ax - 40, py));   // 张开 80px
+  dom.dispatchEvent(pev('pointermove', 42, bx + 40, py));
   await frames(12);
   out.zoomDelta = +(g.rig.dist - d0).toFixed(2);
-  dom.dispatchEvent(pev('pointerup', 41, 180, 200));
-  dom.dispatchEvent(pev('pointerup', 42, 380, 200));
+  dom.dispatchEvent(pev('pointerup', 41, ax - 40, py));
+  dom.dispatchEvent(pev('pointerup', 42, bx + 40, py));
   await frames(2);
   if (out.zoomDelta > -0.4) bad('pinch zoom dead:' + out.zoomDelta);
 
